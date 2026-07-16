@@ -1566,7 +1566,7 @@ export class ItemFactory {
                 // Magic Items
                 'rod': 'systems/pf1/icons/items/inventory/rod-star.jpg',
                 'staff': 'systems/pf1/icons/items/inventory/staff-simple.jpg',
-                'wand': 'systems/pf1/icons/items/inventory/wand-carved.jpg',
+                'wand': 'systems/pf1/icons/items/inventory/wand-star.jpg',
                 'orb': 'systems/pf1/icons/items/inventory/crystal-ball.jpg',
                 'crystal': 'systems/pf1/icons/items/inventory/crystal-ball.jpg',
                 'tome': 'systems/pf1/icons/items/inventory/book-red.jpg',
@@ -1617,7 +1617,7 @@ export class ItemFactory {
             'consumable': {
                 'potion': 'modules/folken-games-spacebone/art/images/icon_potion_simple.webp',
                 'scroll': 'modules/folken-games-spacebone/art/images/icon_scroll_simple.webp',
-                'wand': 'systems/pf1/icons/items/inventory/wand-carved.jpg',
+                'wand': 'systems/pf1/icons/items/inventory/wand-star.jpg',
                 'default': 'modules/folken-games-spacebone/art/images/icon_potion_simple.webp'
             },
             
@@ -1950,19 +1950,32 @@ export class ItemFactory {
 
         // Add equipment-specific data (slot, subType, equipped for all equipment)
         if (itemData.type === 'equipment' || itemData.type === 'armor') {
-            systemData.subType = itemData.subType || (itemData.type === 'armor' ? 'light' : 'wondrous');
-            systemData.slot = itemData.type === 'armor' ? 'armor' : (itemData.slot || 'slotless');
             systemData.equipped = false;
-            // Only add armor data for actual armor/shield items (fix: do not add armor to wondrous/rings/etc.)
-            if (itemData.type === 'armor') {
+            // PF1 requires system.subType to be the equipment CATEGORY ('armor'/'shield'/
+            // 'wondrous'/'clothing'/'other'); the specific kind ("breastplate") belongs in
+            // baseTypes, and the weight class in equipmentSubtype. A raw kind in subType
+            // produces an item that crashes tooltips and cannot be dragged onto actors.
+            // The LLM may label armor either as type 'armor', or as type 'equipment' with
+            // the kind in subType — detect both.
+            const kind = (itemData.subType || '').toLowerCase();
+            const isArmorKind = itemData.type === 'armor' || this.isArmorOrShieldKind(kind);
+            if (isArmorKind) {
+                const armorInfo = this.getArmorInfo(kind);
+                const cat = armorInfo.type || 'light'; // light | medium | heavy | shield
+                systemData.subType = cat === 'shield' ? 'shield' : 'armor';
+                systemData.equipmentSubtype = cat === 'shield' ? this.getShieldSubtype(kind) : `${cat}Armor`;
+                systemData.slot = cat === 'shield' ? 'shield' : 'armor';
+                systemData.baseTypes = [this.titleCaseWords(itemData.subType || 'Armor')];
                 systemData.armor = this.buildArmorData(itemData);
-                const armorInfo = this.getArmorInfo(itemData.subType);
-                systemData.baseTypes = ['armor'];
-                const cat = armorInfo.type || 'light';
-                systemData.equipmentSubtype = cat === 'shield' ? 'shield' : `${cat}Armor`;
+                systemData.spellFailure = armorInfo.arcaneSpellFailure || 0;
                 if (itemData.enhancement) {
                     systemData.armor.enh = itemData.enhancement;
                 }
+            } else {
+                // Non-armor equipment: clamp subType to a valid PF1 category
+                const validCats = ['wondrous', 'clothing', 'other'];
+                systemData.subType = validCats.includes(kind) ? kind : 'wondrous';
+                systemData.slot = itemData.slot || 'slotless';
             }
         }
 
@@ -2067,20 +2080,74 @@ export class ItemFactory {
     }
 
     /**
-     * Build armor data for equipment
+     * Build armor data for equipment, matching PF1's real schema:
+     * armor: { value, dex, acp, enh, material } — ACP is stored POSITIVE, and arcane
+     * spell failure lives at system.spellFailure (top level), not inside armor.
      * @param {Object} itemData - Item data
      * @returns {Object} Armor data
      */
     buildArmorData(itemData) {
-        const armorInfo = this.getArmorInfo(itemData.subType);
-        
+        const kind = (itemData.subType || '').toLowerCase();
+        const armorInfo = this.getArmorInfo(kind);
+
+        // Base material heuristic (real PF1 items carry one: breastplate=steel, hide=leather…)
+        let baseMaterial = 'steel';
+        if (/leather|hide|padded/.test(kind)) baseMaterial = 'leather';
+        else if (/wood/.test(kind)) baseMaterial = 'wood';
+
         return {
             value: armorInfo.value || 0,
-            dex: armorInfo.maxDex || null,
-            check: armorInfo.armorCheckPenalty || 0,
-            spell: armorInfo.arcaneSpellFailure || 0,
-            type: itemData.type === 'armor' ? (itemData.subType || 'light') : 'misc'
+            dex: armorInfo.maxDex ?? null,
+            acp: Math.abs(armorInfo.armorCheckPenalty || 0),
+            enh: 0,
+            material: {
+                base: { value: baseMaterial, custom: false },
+                normal: { value: '', custom: false },
+                addon: []
+            }
         };
+    }
+
+    /**
+     * True when the given kind names a known armor or shield — catches armor the LLM
+     * labeled as type 'equipment' with the kind in subType (e.g. "breastplate").
+     * @param {string} kind - lowercased subType from the LLM
+     * @returns {boolean}
+     */
+    isArmorOrShieldKind(kind) {
+        if (!kind) return false;
+        const known = [
+            'padded', 'leather', 'studded leather', 'chain shirt',
+            'hide', 'scale mail', 'chainmail', 'breastplate',
+            'splint mail', 'banded mail', 'half plate', 'full plate',
+            'buckler', 'light shield', 'light metal shield', 'light wooden shield',
+            'heavy shield', 'heavy metal shield', 'heavy wooden shield', 'heavy steel shield',
+            'tower shield'
+        ];
+        if (known.includes(kind)) return true;
+        return /\b(armor|mail|plate|shield|buckler)\b/.test(kind);
+    }
+
+    /**
+     * Map a shield kind to PF1's equipmentSubtype for shields.
+     * @param {string} kind - lowercased subType
+     * @returns {string} lightShield | heavyShield | towerShield | other
+     */
+    getShieldSubtype(kind) {
+        const k = kind || '';
+        if (k.includes('tower')) return 'towerShield';
+        if (k.includes('buckler')) return 'other';
+        if (k.includes('light')) return 'lightShield';
+        return 'heavyShield';
+    }
+
+    /**
+     * Title-case each word ("studded leather" → "Studded Leather") for baseTypes.
+     * @param {string} s
+     * @returns {string}
+     */
+    titleCaseWords(s) {
+        return String(s || '').replace(/\w\S*/g, t => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase());
     }
 
     /**
