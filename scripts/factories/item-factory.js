@@ -62,7 +62,7 @@ export class ItemFactory {
      */
     async getBaseItemFromCompendium(itemData) {
         try {
-            if (itemData.type === 'weapon' || itemData.type === 'armor') {
+            if (itemData.type === 'weapon' || itemData.type === 'armor' || itemData.type === 'shield') {
                 return await this._getBaseWeaponOrArmor(itemData);
             }
             if (itemData.type === 'equipment') {
@@ -116,8 +116,13 @@ export class ItemFactory {
         }
         const index = await pack.getDocuments();
         const subType = (itemData.subType || '').toLowerCase();
+        // PF1 has no 'armor'/'shield' DOCUMENT type — compendium armor and shields are
+        // type 'equipment'. Comparing against the LLM's label ('armor') matched nothing,
+        // so armor silently fell through to the custom builder (which then emitted the
+        // invalid document type and Item.create threw a validation error).
+        const docType = itemData.type === 'weapon' ? 'weapon' : 'equipment';
         const matchingItems = index.filter(item => {
-            if (item.type !== itemData.type) return false;
+            if (item.type !== docType) return false;
             const itemName = item.name.toLowerCase();
             return itemName.includes(subType) || subType.includes(itemName) ||
                 item.system.baseTypes?.some(bt => bt.toLowerCase() === subType);
@@ -1404,10 +1409,14 @@ export class ItemFactory {
      * @returns {string} PF1 item type
      */
     mapItemType(type) {
+        // Maps the LLM's item-type label to a valid PF1 DOCUMENT type. 'armor' and
+        // 'shield' are not document types in PF1 — they are 'equipment' with
+        // system.subType 'armor'/'shield' (set in buildSystemData).
         const typeMap = {
             'equipment': 'equipment',
             'weapon': 'weapon',
-            'armor': 'armor',
+            'armor': 'equipment',
+            'shield': 'equipment',
             'consumable': 'consumable',
             'loot': 'loot'
         };
@@ -1949,7 +1958,7 @@ export class ItemFactory {
         };
 
         // Add equipment-specific data (slot, subType, equipped for all equipment)
-        if (itemData.type === 'equipment' || itemData.type === 'armor') {
+        if (itemData.type === 'equipment' || itemData.type === 'armor' || itemData.type === 'shield') {
             systemData.equipped = false;
             // PF1 requires system.subType to be the equipment CATEGORY ('armor'/'shield'/
             // 'wondrous'/'clothing'/'other'); the specific kind ("breastplate") belongs in
@@ -1958,10 +1967,12 @@ export class ItemFactory {
             // The LLM may label armor either as type 'armor', or as type 'equipment' with
             // the kind in subType — detect both.
             const kind = (itemData.subType || '').toLowerCase();
-            const isArmorKind = itemData.type === 'armor' || this.isArmorOrShieldKind(kind);
+            const isArmorKind = itemData.type === 'armor' || itemData.type === 'shield' || this.isArmorOrShieldKind(kind);
             if (isArmorKind) {
                 const armorInfo = this.getArmorInfo(kind);
-                const cat = armorInfo.type || 'light'; // light | medium | heavy | shield
+                // LLM said 'shield' but the kind lookup didn't recognize it → still a shield
+                const cat = (itemData.type === 'shield' && !armorInfo.type) ? 'shield'
+                    : (armorInfo.type || 'light'); // light | medium | heavy | shield
                 systemData.subType = cat === 'shield' ? 'shield' : 'armor';
                 systemData.equipmentSubtype = cat === 'shield' ? this.getShieldSubtype(kind) : `${cat}Armor`;
                 systemData.slot = cat === 'shield' ? 'shield' : 'armor';
