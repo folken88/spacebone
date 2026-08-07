@@ -90,3 +90,4 @@ dist/
 # Temporary folders
 tmp/
 temp/
+secrets.local.json
