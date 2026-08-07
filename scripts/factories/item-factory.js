@@ -40,6 +40,11 @@ export class ItemFactory {
                 pf1Data = this.buildCustomItem(itemData);
             }
 
+            // Normalize legacy trait shapes BEFORE validation — harvested/cloned
+            // documents can carry v10-era object traits that crash the sheet
+            // only when it is opened (see normalizeTraitArrays).
+            this.normalizeTraitArrays(pf1Data);
+
             // Validate the created item data
             this.validateItemData(pf1Data);
             
@@ -207,6 +212,13 @@ export class ItemFactory {
      * @param {Object} itemData - LLM generated item data
      */
     applyLLMDataToBase(baseItem, itemData) {
+        // REPLACE flags wholesale — a cloned document's flags belong to its
+        // source (other modules' control data, pack bookkeeping) and merging
+        // them onto a generated item silently inherits behavior we don't own.
+        baseItem.flags = {
+            [this.moduleId]: { generated: true, sourceBase: baseItem.name },
+        };
+        delete baseItem._id;
         baseItem.name = itemData.name || baseItem.name;
         baseItem.img = this.getDefaultIcon(itemData.type, itemData.subType, itemData.name);
 
@@ -2712,6 +2724,44 @@ export class ItemFactory {
      * @param {Object} itemData - Item data to validate
      * @throws {Error} If validation fails
      */
+    /**
+     * PF1 v11 stores these item trait fields as BARE ARRAYS. v10-era exports
+     * (and some compendium clones) carry object shapes instead — {base:[...]},
+     * {value:[...], custom:"a;b"}, {standard:[...]} — which PF1's prepareData
+     * leaves untouched, so the item LOOKS fine and only detonates when its
+     * sheet opens ("a.standard is not iterable"). Same late-detonating bug
+     * class as our armor-subType crash. Flatten every known trait field to a
+     * bare string array. (Technique from pf1e_random_char_generator's
+     * normalization pass — the exact field list is theirs.)
+     */
+    normalizeTraitArrays(itemData) {
+        const TRAIT_FIELDS = [
+            'weaponGroups', 'weaponProf', 'armorProf', 'languages',
+            'descriptors', 'subschool', 'creatureTypes', 'creatureSubtypes',
+        ];
+        const sys = itemData?.system;
+        if (!sys) return itemData;
+        for (const f of TRAIT_FIELDS) {
+            const v = sys[f];
+            if (v == null || Array.isArray(v)) continue;
+            if (typeof v === 'object') {
+                const out = [];
+                for (const key of ['base', 'value', 'standard']) {
+                    if (Array.isArray(v[key])) out.push(...v[key]);
+                }
+                if (typeof v.custom === 'string' && v.custom.trim()) {
+                    out.push(...v.custom.split(';').map(s => s.trim()).filter(Boolean));
+                } else if (Array.isArray(v.custom)) {
+                    out.push(...v.custom);
+                }
+                sys[f] = [...new Set(out)];
+            } else if (typeof v === 'string') {
+                sys[f] = v.trim() ? [v.trim()] : [];
+            }
+        }
+        return itemData;
+    }
+
     validateItemData(itemData) {
         if (!itemData.name) {
             throw new Error('Item name is required');
