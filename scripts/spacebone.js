@@ -189,9 +189,60 @@ class Spacebone {
     }
 
     /**
+     * Art + SFX generation settings (see docs/superpowers/specs/2026-07-30-art-sfx-design.md)
+     */
+    static registerArtSfxSettings() {
+        const S = (key, data) => game.settings.register(this.ID, key, { scope: 'world', ...data });
+
+        S('artEnabled', {
+            name: 'Enable AI Item Art', config: true, type: Boolean, default: false,
+            hint: 'Generate art for created items via OpenRouter and set it as the item image. Needs the OpenRouter key below.',
+        });
+        S('artApiKey', {
+            name: 'OpenRouter API Key (art)', config: true, type: String, default: '',
+            hint: 'Used only for image generation. Stored in this world; never leaves it except to call OpenRouter.',
+        });
+        S('artModel', {
+            name: 'Art Model', config: true, type: String, default: 'google/gemini-2.5-flash-image',
+            hint: 'OpenRouter model id with image output support.',
+        });
+        S('artStylePrompt', {
+            name: 'Art Style', config: true, type: String, default: '',
+            hint: 'Appended to every art prompt, e.g. "oil-painting fantasy, muted palette, painterly".',
+        });
+        S('settingDescription', {
+            name: 'Setting Description (art)', config: true, type: String, default: '',
+            hint: 'World flavor for art prompts, e.g. "golden age of sail, Pathfinder Shackles pirate setting".',
+        });
+        S('artAvoid', {
+            name: 'Art: Things to Avoid', config: true, type: String, default: '',
+            hint: 'Appended as "Avoid: …", e.g. "cartoonish style, anime, modern objects".',
+        });
+        S('sfxEnabled', {
+            name: 'Enable AI Sound Effects', config: true, type: Boolean, default: false,
+            hint: 'Generate candidate sound effects for created items via ElevenLabs; you audition and pick one.',
+        });
+        S('sfxApiKey', {
+            name: 'ElevenLabs API Key (sfx)', config: true, type: String, default: '',
+        });
+        S('sfxVariants', {
+            name: 'Sound Effect Candidates', config: true, type: Number, default: 2,
+            range: { min: 1, max: 4, step: 1 },
+            hint: 'How many clips to generate per item (each costs ElevenLabs credits).',
+        });
+        S('sfxMaestroTrack', {
+            name: 'Wire Sound as Maestro Item Track', config: true, type: Boolean, default: true,
+            hint: 'If Maestro (Forked) is active, the chosen sound auto-plays when the item is rolled.',
+        });
+        S('generatedAssets', { config: false, type: Array, default: [] });
+    }
+
+    /**
      * Register module settings
      */
     static registerSettings() {
+        this.registerArtSfxSettings();
+
         // LLM API Configuration (v2.0)
         game.settings.register(this.ID, 'apiProvider', {
             name: 'spacebone.settings.apiProvider.name',
@@ -347,6 +398,52 @@ class Spacebone {
      */
     static getSetting(settingName) {
         return game.settings.get(this.ID, settingName);
+    }
+
+    /**
+     * Generate item data WITHOUT creating the document — the review/re-roll
+     * flow's first half. Returns { llmData, systemItemData } or null.
+     * (createItem below remains the one-shot path for backward compatibility.)
+     */
+    static async generateItemPreview(prompt) {
+        const llmData = await this.api.generateItemData(prompt);
+        if (!llmData) {
+            ui.notifications.error('Failed to generate item data from LLM');
+            return null;
+        }
+        let systemItemData;
+        if (this.isPF2e() && this.pf2ItemFactory) {
+            try {
+                systemItemData = await this.pf2ItemFactory.createPF2Item(llmData);
+            } catch (error) {
+                console.error(`${this.NAME} | PF2e factory error, falling back to PF1:`, error);
+                systemItemData = await this.itemFactory.createPF1Item(llmData);
+            }
+        } else {
+            systemItemData = await this.itemFactory.createPF1Item(llmData);
+        }
+        if (!systemItemData) {
+            ui.notifications.error('Failed to convert item data to system format');
+            return null;
+        }
+        return { llmData, systemItemData };
+    }
+
+    /**
+     * Second half of the review flow: create the document from already-built
+     * system data, optionally with generated art and metadata flags.
+     * @param {Object} systemItemData - factory output (valid Item.create data)
+     * @param {Object} [extras] - { img, artMeta, sfxMeta }
+     */
+    static async finalizeItem(systemItemData, extras = {}) {
+        if (extras.img) systemItemData.img = extras.img;
+        systemItemData.flags = systemItemData.flags || {};
+        systemItemData.flags[this.ID] = systemItemData.flags[this.ID] || {};
+        if (extras.artMeta) systemItemData.flags[this.ID].art = extras.artMeta;
+        if (extras.sfxMeta) systemItemData.flags[this.ID].sfx = extras.sfxMeta;
+        const item = await Item.create(systemItemData);
+        if (item) ui.notifications.info(`Created item: ${item.name}`);
+        return item;
     }
 
     /**

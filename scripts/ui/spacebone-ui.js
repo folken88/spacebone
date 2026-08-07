@@ -6,6 +6,10 @@
  * @version 1.0.0
  */
 
+import { ArtGenerator } from '../api/art-generator.js';
+import { SfxGenerator } from '../api/sfx-generator.js';
+import { ReviewDialog } from './review-dialog.js';
+
 export class SpaceboneUI {
     constructor() {
         this.moduleId = 'folken-games-spacebone';
@@ -629,6 +633,12 @@ export class SpaceboneUI {
                     </select>
                 </div>
 
+                <div class="form-group" id="sb-art-notes-group">
+                    <label for="sb-art-notes">Art notes (optional):</label>
+                    <input type="text" id="sb-art-notes" name="sb-art-notes"
+                        placeholder="e.g. weathered bronze, glowing runes, match the ship's-deck aesthetic"/>
+                </div>
+
 
                 <div class="spacebone-status">
                     <div id="creation-status" class="status-hidden">
@@ -1032,7 +1042,8 @@ export class SpaceboneUI {
             armorSubtype: html.find('#armor-subtype').val(),
             equipmentType: html.find('#equipment-type').val(),
             equipmentSlot: html.find('#equipment-slot').val(),
-            flavorRegion: html.find('#flavor-region').val()
+            flavorRegion: html.find('#flavor-region').val(),
+            artNotes: html.find('#sb-art-notes').val()?.trim() || ''
         };
 
         // Show status
@@ -1046,16 +1057,12 @@ export class SpaceboneUI {
             // Build enhanced prompt with all context
             const enhancedPrompt = this.buildEnhancedPrompt(prompt, formData);
 
-            // Create the item
-            const item = await globalThis.Spacebone.createItem(enhancedPrompt);
-            
+            // Generate → review → (re-roll)* → create
+            const item = await this.runReviewLoop(enhancedPrompt, formData.artNotes);
+
             this.isDialogOpen = false;
-            
+
             if (item) {
-                // Show success notification with item link
-                const message = `Successfully created item: <strong>${item.name}</strong>`;
-                ui.notifications.info(message);
-                
                 // Optionally open the item sheet
                 if (game.settings.get(this.moduleId, 'debugMode')) {
                     item.sheet.render(true);
@@ -1076,11 +1083,92 @@ export class SpaceboneUI {
             // Re-enable the create button
             html.closest('.dialog').find('[data-button="create"]').prop('disabled', false);
             statusEl.removeClass('status-visible').addClass('status-hidden');
-            
+
             // Don't close dialog on error
             this.isDialogOpen = false;
             return false;
         }
+    }
+
+    /**
+     * Generate → review → (re-roll)* → create.
+     * Every generated piece (stats, art, sfx) can be independently re-rolled
+     * from the review dialog before the item document exists. Art/SFX
+     * failures never block creation — their slots show the error and the GM
+     * can retry or proceed without.
+     * @returns {Promise<Item|null>}
+     */
+    async runReviewLoop(enhancedPrompt, artNotes = '') {
+        const S = globalThis.Spacebone;
+
+        let preview = await S.generateItemPreview(enhancedPrompt);
+        if (!preview) return null;
+
+        let artResult = null;
+        let sfxResults = null;
+        const genArt = async (note) => {
+            if (!ArtGenerator.enabled) return null;
+            try { return await ArtGenerator.generate(preview.llmData, [artNotes, note].filter(Boolean).join('; ')); }
+            catch (e) { return { error: String(e.message || e) }; }
+        };
+        const genSfx = async (note) => {
+            if (!SfxGenerator.enabled) return null;
+            try { return await SfxGenerator.generate(preview.llmData, note || ''); }
+            catch (e) { return [{ error: String(e.message || e), index: 0 }]; }
+        };
+
+        [artResult, sfxResults] = await Promise.all([genArt(), genSfx()]);
+
+        // Review loop: re-rolls regenerate one piece and re-open the dialog.
+        for (let round = 0; round < 20; round++) {
+            const decision = await ReviewDialog.show({
+                llmData: preview.llmData, artResult, sfxResults,
+            });
+
+            if (decision.action === 'cancel') return null;
+
+            if (decision.action === 'reroll-item') {
+                const p = decision.note ? `${enhancedPrompt}\n\nADJUSTMENT (GM re-roll): ${decision.note}` : enhancedPrompt;
+                const next = await S.generateItemPreview(p);
+                if (next) {
+                    preview = next;
+                    // New stats can invalidate old art/sfx prompts — regenerate both.
+                    [artResult, sfxResults] = await Promise.all([genArt(decision.note), genSfx(decision.note)]);
+                }
+                continue;
+            }
+            if (decision.action === 'reroll-art') { artResult = await genArt(decision.note); continue; }
+            if (decision.action === 'reroll-sfx') { sfxResults = await genSfx(decision.note); continue; }
+
+            // action === 'create': persist accepted assets, then the item.
+            const extras = {};
+            if (artResult?.dataUrl) {
+                try {
+                    extras.img = await ArtGenerator.store(artResult.dataUrl, preview.llmData.name);
+                    extras.artMeta = { path: extras.img, prompt: artResult.prompt, model: artResult.model };
+                } catch (e) {
+                    ui.notifications.warn(`Art upload failed (item created without it): ${e.message}`);
+                }
+            }
+            let chosenSfx = null;
+            if (decision.sfxIndex != null && sfxResults) {
+                chosenSfx = sfxResults.find(r => r.index === decision.sfxIndex && r.dataUrl);
+            }
+            if (chosenSfx) {
+                try {
+                    const path = await SfxGenerator.store(chosenSfx.dataUrl, preview.llmData.name);
+                    extras.sfxMeta = { path, prompt: chosenSfx.prompt };
+                } catch (e) {
+                    ui.notifications.warn(`Sound upload failed (item created without it): ${e.message}`);
+                }
+            }
+
+            const item = await S.finalizeItem(preview.systemItemData, extras);
+            if (item && extras.sfxMeta) await SfxGenerator.attachMaestroTrack(item, extras.sfxMeta.path);
+            return item;
+        }
+        ui.notifications.warn('Review loop hit its round limit — nothing created.');
+        return null;
     }
 
     /**
