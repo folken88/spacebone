@@ -74,6 +74,70 @@ export class SpaceboneUI {
     /**
      * Open the actor creator dialog (tabbed: Create NPC, Clone Actor, Create Ship)
      */
+    /**
+     * "Create Gang" — one prompt in, 2-4 varied gang members out
+     * (see docs/TOBIAS-NPC-CONVENTIONS.md, Target UX).
+     */
+    async openGangCreatorDialog() {
+        if (!this.isAPIConfigured()) {
+            ui.notifications.warn('Please configure your LLM API settings in module settings first.');
+            return;
+        }
+        const content = `
+          <div class="spacebone-gang-dialog">
+            <div class="form-group">
+              <label for="sb-gang-prompt"><b>Describe the gang</b> (who they are, where, how they fight)</label>
+              <textarea id="sb-gang-prompt" rows="4" style="width:100%;"
+                placeholder="e.g. a gang of ruffians from Port Peril who rob visiting pirates in dark alleys — street thugs, not sailors"></textarea>
+            </div>
+            <div style="display:flex;gap:.75rem;">
+              <div class="form-group"><label>Members</label>
+                <select id="sb-gang-count"><option>2</option><option selected>3</option><option>4</option></select>
+              </div>
+              <div class="form-group"><label>Min level</label>
+                <input type="number" id="sb-gang-min" value="7" min="1" max="20" style="width:4em;"/></div>
+              <div class="form-group"><label>Max level</label>
+                <input type="number" id="sb-gang-max" value="10" min="1" max="20" style="width:4em;"/></div>
+            </div>
+            <p class="notes" style="opacity:.8;">Members are cloned from your nearest existing NPCs (keeping custom skills, gear sounds and template classes) and re-themed. Art is generated per member when AI art is enabled.</p>
+            <p id="sb-gang-status" style="display:none;font-style:italic;"></p>
+          </div>`;
+        new Dialog({
+            title: 'Spacebone — Create Gang',
+            content,
+            buttons: {
+                create: {
+                    icon: '<i class="fas fa-users"></i>', label: 'Create Gang',
+                    callback: async (html) => {
+                        const spec = {
+                            prompt: html.find('#sb-gang-prompt').val().trim(),
+                            count: Number(html.find('#sb-gang-count').val()),
+                            minLevel: Number(html.find('#sb-gang-min').val()) || 1,
+                            maxLevel: Number(html.find('#sb-gang-max').val()) || 20,
+                        };
+                        if (!spec.prompt) { ui.notifications.warn('Describe the gang first.'); return; }
+                        ui.notifications.info('Generating gang — this takes a minute (LLM + art per member)…');
+                        try {
+                            const res = await globalThis.Spacebone.createGang(spec, (i, phase) =>
+                                console.log(`Spacebone Gang | member ${i + 1}: ${phase}`));
+                            if (res?.members?.length) {
+                                ui.notifications.info(`Gang created: ${res.members.length} member(s) in folder "${res.folder?.name}".`);
+                                if (res.notes?.length) console.log('Spacebone Gang | notes:\n' + res.notes.join('\n'));
+                            } else {
+                                ui.notifications.error('Gang creation produced no members — see console.');
+                            }
+                        } catch (e) {
+                            console.error('Spacebone Gang | failed', e);
+                            ui.notifications.error(`Gang creation failed: ${e.message}`);
+                        }
+                    },
+                },
+                cancel: { icon: '<i class="fas fa-times"></i>', label: 'Cancel' },
+            },
+            default: 'create',
+        }, { width: 520 }).render(true);
+    }
+
     async openActorCreatorDialog() {
         if (this.isDialogOpen) return;
 

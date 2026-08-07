@@ -75,3 +75,20 @@ Design: [superpowers/specs/2026-07-30-art-sfx-design.md](superpowers/specs/2026-
   prompt has a spell-casting case).
 - Created as WORLD items (drag to a character's spellbook to teach it);
   spellbook auto-assignment deliberately out of scope this pass.
+
+## beta.3 (2026-08-08) — Gang creator v1 (plan item A3, first slice)
+- Conventions doc (TOBIAS-NPC-CONVENTIONS.md) captured from live bridge survey
+  of f1 Shackles, incl. the sound convention: PF1 action-level soundEffect
+  paths into audio/effects/ (immersion + blind-player cue).
+- GangFactory: one prompt + count + level range → N varied members (shared
+  gang brief, per-member role variation through existing generateActor
+  plumbing) → each CLONED from the nearest world actor (class-token + level
+  scoring; preserves custom skills/template classes/gear action sounds) →
+  renamed, bio'd, gear reflavored (mechanics + sounds intact) → gang Actor
+  folder; per-member art via ArtGenerator when enabled. Legacy factory build
+  as fallback when no clone base exists.
+- "Gang" button beside Spacebone in the Actor directory (PF1 only, v13+legacy
+  DOM paths). v1 limits documented in gang-factory.js header: member level =
+  clone base's level (no class-level editing yet); no NEW gear generation yet
+  (reflavor only). v2: level nudging, spacebone-item gear w/ generated sounds,
+  per-member review gate.

@@ -531,6 +531,22 @@ class Spacebone {
     }
 
     /**
+     * Create a themed gang of 2-4 varied NPCs from one prompt (PF1 only).
+     * See docs/TOBIAS-NPC-CONVENTIONS.md — members are cloned from the
+     * nearest existing world actors and mutated, so house conventions
+     * (custom skills, template classes, gear sounds) survive intact.
+     */
+    static async createGang(spec, onProgress) {
+        if (!this.isPF1()) {
+            ui.notifications.warn('Gang creation is PF1-only for now.');
+            return null;
+        }
+        const { GangFactory } = await import('./factories/gang-factory.js');
+        const factory = new GangFactory(this.api, this.cloneFactory);
+        return factory.createGang(spec, onProgress);
+    }
+
+    /**
      * Create an actor from a user prompt (supports both PF1 and PF2e)
      * @param {string} prompt - User's actor description
      * @returns {Promise<Actor|null>} Created actor or null if failed
@@ -794,11 +810,25 @@ Hooks.on("renderActorDirectory", (app, html, data) => {
         spaceboneButton.appendChild(icon);
         const innerText = document.createTextNode('Spacebone');
         spaceboneButton.appendChild(innerText);
+
+        // Gang button (PF1 only)
+        if (game.system.id === 'pf1' && !footer.querySelector('#spaceboneGangButton')) {
+            const gangButton = document.createElement('button');
+            gangButton.type = 'button';
+            gangButton.classList.add('create-entity', 'spaceboneButton');
+            gangButton.id = 'spaceboneGangButton';
+            section.append(gangButton);
+            gangButton.addEventListener('click', () => Spacebone.ui?.openGangCreatorDialog());
+            const gicon = document.createElement('i');
+            gicon.classList.add('fas', 'fa-users');
+            gangButton.appendChild(gicon);
+            gangButton.appendChild(document.createTextNode('Gang'));
+        }
     }
     else {
         // For legacy versions, html is a jQuery object
         if (html.find('#spaceboneActorButton').length > 0) return;
-        
+
         const spaceboneButton = $("<button id='spaceboneActorButton' class='create-entity spaceboneButton'><i class='fas fa-skull'></i>Spacebone</button>");
         html.find(".directory-footer").append(spaceboneButton);
         spaceboneButton.click(() => {
@@ -806,6 +836,11 @@ Hooks.on("renderActorDirectory", (app, html, data) => {
                 Spacebone.ui.openActorCreatorDialog();
             }
         });
+        if (game.system.id === 'pf1') {
+            const gangButton = $("<button id='spaceboneGangButton' class='create-entity spaceboneButton'><i class='fas fa-users'></i>Gang</button>");
+            html.find(".directory-footer").append(gangButton);
+            gangButton.click(() => Spacebone.ui?.openGangCreatorDialog());
+        }
     }
 });
 

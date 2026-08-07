@@ -55,6 +55,29 @@ look like they were hand-built by Tobias.
 10. **Spacebone items are already canon** — Cursed Captain wears the generated
     "Buccaneer's Best Friend". Generated gear belongs in generated NPCs.
 
+11. **Items carry custom SOUNDS** (verified on Bronze Fleet Cutlass): PF1's
+    action-level `system.actions[].soundEffect` points into the world's
+    `audio/effects/` library (e.g. "audio/effects/sword_draw2_ring.mp3").
+    Dual purpose per Tobias: sighted immersion AND blind players (Josh)
+    hearing that an attack is happening. CLONED gear keeps its sound for
+    free — never strip actions. NEW generated gear should get a sound
+    (reuse from audio/effects/ by keyword, or ElevenLabs-generate one).
+
+12. **Item descriptions are rich**: lore paragraphs + inline `<img>` of the
+    item's art inside the description + numbered special-property lists +
+    matching contextNotes/conditionals for the mechanics ("Recycled Edge:
+    +2 grapple" as both prose and a cmb contextNote). Unidentified names set
+    ("cutlass"), masterwork flagged, faction tag in `system.tag`.
+
+## Target UX (Tobias, 2026-08-08, verbatim intent)
+
+"A gang of ruffians from Port Peril in the 7-10th level range who roam the
+street robbing visiting pirates … not good sailors, just street thugs who
+jump you in dark alleys" → 2-3 NPCs appear with variation in weapon type /
+class / fighting mode, decent per-gang art, gear REUSED from the local area
+or new masterwork/magic gear appropriate to region + level, sounds on
+weapons/spells. Template actors are an implementation detail, not the UX.
+
 ## What this means for the factory (A3 design)
 
 - **Clone source hierarchy:** (1) an actor in THIS world (same gang → nearest
