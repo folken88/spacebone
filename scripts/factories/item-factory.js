@@ -35,6 +35,11 @@ export class ItemFactory {
             if (pf1Data) {
                 // Clone-then-modify: apply LLM data onto compendium base
                 this.applyLLMDataToBase(pf1Data, itemData);
+            } else if (itemData.type === 'spell') {
+                // NEVER hand-author a spell document shape — a spell's validity
+                // lives in its actions/components structure, which only a real
+                // cloned spell carries. No base means no spell.
+                throw new Error('Spell generation requires the pf1.spells compendium, which was not found or was empty.');
             } else {
                 // Fallback to custom creation only when no suitable base found
                 pf1Data = this.buildCustomItem(itemData);
@@ -69,6 +74,9 @@ export class ItemFactory {
         try {
             if (itemData.type === 'weapon' || itemData.type === 'armor' || itemData.type === 'shield') {
                 return await this._getBaseWeaponOrArmor(itemData);
+            }
+            if (itemData.type === 'spell') {
+                return await this._getBaseSpell(itemData);
             }
             if (itemData.type === 'equipment') {
                 return await this._getBaseEquipment(itemData);
@@ -110,6 +118,96 @@ export class ItemFactory {
             return base.toObject();
         }
         return null;
+    }
+
+    /**
+     * Clone base for a generated SPELL: the nearest real spell in pf1.spells
+     * by school + level (name similarity as tiebreak). A real spell document
+     * carries every valid field shape (components, ranges, actions, learnedAt),
+     * so we mutate flavor instead of authoring structure.
+     */
+    async _getBaseSpell(itemData) {
+        const pack = game.packs.get('pf1.spells');
+        if (!pack) { console.warn('Spacebone | pf1.spells compendium not found'); return null; }
+        const index = await pack.getIndex({ fields: ['type', 'system.school', 'system.level'] });
+        const school = this.mapSpellSchool(itemData.school || itemData.subType);
+        const level = Number.isFinite(itemData.spellLevel) ? Math.max(0, Math.min(9, itemData.spellLevel)) : 1;
+
+        let candidates = index.filter(e => e.type === 'spell'
+            && e.system?.school === school && e.system?.level === level);
+        if (!candidates.length) candidates = index.filter(e => e.type === 'spell' && e.system?.level === level);
+        if (!candidates.length) candidates = index.filter(e => e.type === 'spell');
+        if (!candidates.length) return null;
+
+        // Name-similarity tiebreak: shared words with the target name.
+        const targetWords = new Set(String(itemData.name || '').toLowerCase().split(/\W+/).filter(Boolean));
+        let best = candidates[0], bestScore = -1;
+        for (const c of candidates) {
+            const score = String(c.name).toLowerCase().split(/\W+/)
+                .reduce((s, w) => s + (targetWords.has(w) ? 1 : 0), 0);
+            if (score > bestScore) { best = c; bestScore = score; }
+        }
+        const doc = await pack.getDocument(best._id);
+        console.log(`Spacebone | Spell base: "${doc.name}" (school ${school}, level ${level}) from pf1.spells`);
+        return doc.toObject();
+    }
+
+    /**
+     * Overlay LLM spell data onto a cloned real spell's system tree.
+     * Conservative by design: touch only fields we have data for, keep the
+     * base's action/activation structure (cast time, ranges and saves live in
+     * actions in modern PF1 — a real spell's actions are already valid).
+     */
+    _applySpellData(sys, itemData) {
+        sys.school = this.mapSpellSchool(itemData.school || itemData.subType);
+        if (Number.isFinite(itemData.spellLevel)) {
+            sys.level = Math.max(0, Math.min(9, itemData.spellLevel));
+        }
+        // "wizard 3, sorcerer 3" → learnedAt.class = { wizard: 3, sorcerer: 3 }
+        if (itemData.classes) {
+            const cls = {};
+            for (const part of String(itemData.classes).split(/[,;]+/)) {
+                const m = part.trim().match(/^(.+?)\s+(\d)$/);
+                if (m) cls[m[1].trim().toLowerCase().replace(/\s+/g, '')] = Number(m[2]);
+            }
+            if (Object.keys(cls).length) {
+                sys.learnedAt = sys.learnedAt || {};
+                sys.learnedAt.class = cls;
+            }
+        }
+        // "V, S, M (a pinch of salt)" → component booleans + material text
+        if (itemData.components && sys.components && typeof sys.components === 'object') {
+            const c = itemData.components.toUpperCase();
+            sys.components.verbal = /\bV\b/.test(c);
+            sys.components.somatic = /\bS\b/.test(c);
+            sys.components.material = /\bM\b/.test(c);
+            sys.components.focus = /\bF\b/.test(c) && !/\bDF\b/.test(c);
+            const mat = itemData.components.match(/M\s*\(([^)]+)\)/i);
+            if (mat) {
+                sys.materials = sys.materials || {};
+                sys.materials.value = mat[1].trim();
+            }
+        }
+        if (typeof itemData.sr === 'boolean') sys.sr = itemData.sr;
+        // Human-readable casting details appended to the description by
+        // formatDescription; also keep short fields when the schema has them.
+        if (itemData.save && sys.save && typeof sys.save === 'object' && 'description' in sys.save) {
+            sys.save.description = itemData.save;
+        }
+    }
+
+    /** Full school name (or fragment) → PF1 school key. */
+    mapSpellSchool(name) {
+        const n = String(name || '').toLowerCase();
+        const MAP = {
+            abjuration: 'abj', conjuration: 'con', divination: 'div',
+            enchantment: 'enc', evocation: 'evo', illusion: 'ill',
+            necromancy: 'nec', transmutation: 'trs', universal: 'uni',
+        };
+        for (const [full, key] of Object.entries(MAP)) {
+            if (n.includes(full) || n === key) return key;
+        }
+        return 'evo';
     }
 
     async _getBaseWeaponOrArmor(itemData) {
@@ -220,7 +318,8 @@ export class ItemFactory {
         };
         delete baseItem._id;
         baseItem.name = itemData.name || baseItem.name;
-        baseItem.img = this.getDefaultIcon(itemData.type, itemData.subType, itemData.name);
+        // Spells keep the cloned base's icon (school-matched); items get ours.
+        baseItem.img = (itemData.type === 'spell' ? baseItem.img : this.getDefaultIcon(itemData.type, itemData.subType, itemData.name)) || baseItem.img;
 
         const sys = baseItem.system;
         if (!sys) return;
@@ -235,6 +334,9 @@ export class ItemFactory {
         if (itemData.type === 'loot' && baseItem.type === 'loot') {
             if (itemData.subType != null) sys.subType = itemData.subType;
             if (itemData.extraType != null) sys.extraType = itemData.extraType;
+        }
+        if (itemData.type === 'spell' && baseItem.type === 'spell') {
+            this._applySpellData(sys, itemData);
         }
 
         sys.description = {
@@ -1430,7 +1532,8 @@ export class ItemFactory {
             'armor': 'equipment',
             'shield': 'equipment',
             'consumable': 'consumable',
-            'loot': 'loot'
+            'loot': 'loot',
+            'spell': 'spell'
         };
 
         return typeMap[type] || 'equipment';
@@ -2078,6 +2181,23 @@ export class ItemFactory {
      */
     formatDescription(itemData) {
         let description = `<p>${itemData.description}</p>`;
+
+        // Spell casting block (fields only spells carry)
+        if (itemData.type === 'spell') {
+            const rows = [
+                itemData.classes ? `<strong>Level:</strong> ${itemData.classes}` : null,
+                itemData.castTime ? `<strong>Casting Time:</strong> ${itemData.castTime}` : null,
+                itemData.components ? `<strong>Components:</strong> ${itemData.components}` : null,
+                itemData.spellRange ? `<strong>Range:</strong> ${itemData.spellRange}` : null,
+                itemData.duration ? `<strong>Duration:</strong> ${itemData.duration}` : null,
+                itemData.save ? `<strong>Saving Throw:</strong> ${itemData.save}` : null,
+                itemData.sr != null ? `<strong>Spell Resistance:</strong> ${itemData.sr ? 'yes' : 'no'}` : null,
+            ].filter(Boolean);
+            if (rows.length) description += `<p>${rows.join('<br>')}</p>`;
+            if (itemData.mechanical?.effects) {
+                description += `<p>${itemData.mechanical.effects}</p>`;
+            }
+        }
 
         // Add aura information
         if (itemData.aura) {

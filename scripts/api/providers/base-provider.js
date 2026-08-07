@@ -632,10 +632,25 @@ For potions, scrolls, and wands, include SPELL_ABILITY entries that replicate sp
 ## MANDATORY RESPONSE FORMAT:
 Your response must be EXACTLY this template with filled values. Do NOT use JSON format. Do NOT use code blocks. Do NOT add extra text:
 
+## SPELLS (TYPE: spell):
+When the request is for a SPELL (not an item), use TYPE: spell and ALSO fill these fields (leave them out for non-spells):
+- SCHOOL: one of abjuration/conjuration/divination/enchantment/evocation/illusion/necromancy/transmutation/universal
+- SPELL_LEVEL: 0-9 (the spell's level)
+- CLASSES: which classes get it and at what level, e.g. "wizard 3, sorcerer 3, magus 3"
+- COMPONENTS: e.g. "V, S, M (a pinch of salt)"
+- CAST_TIME: e.g. "standard action" / "1 round" / "1 minute"
+- RANGE: e.g. "close (25 ft. + 5 ft./2 levels)" / "touch" / "personal"
+- DURATION: e.g. "1 round/level" / "instantaneous" / "concentration"
+- SAVE: e.g. "Reflex half" / "Will negates" / "none"
+- SR: yes or no
+For spells, MECHANICAL_EFFECTS holds the full rules text of what the spell does. PRICE/WEIGHT/ENHANCEMENT are N/A for spells. Balance against real PF1 spells of the same level.
+
+## MANDATORY RESPONSE FORMAT (continued):
+
 === ITEM TEMPLATE START ===
 NAME: [ONLY the item name - nothing else, no descriptions or mechanical text]
-TYPE: [weapon/armor/equipment/consumable]
-SUBTYPE: [longsword/breastplate/ring/wand/etc]
+TYPE: [weapon/armor/equipment/consumable/spell]
+SUBTYPE: [longsword/breastplate/ring/wand/etc — for spells, repeat the school]
 MATERIAL: [Standard/Mithral/Adamantine/Cold Iron/Silver/Darkwood/etc, or leave blank for standard]
 PRICE: [Gold piece value]
 WEIGHT: [Weight in pounds]
@@ -863,7 +878,7 @@ CRITICAL: Your entire response must be ONLY the filled template above. Nothing e
 
             // Type coercion for numeric fields
             const numericFields = ['price', 'weight', 'hardness', 'hp', 'enhancement',
-                                   'level', 'bulk', 'range', 'critMult', 'spellResistance'];
+                                   'level', 'bulk', 'range', 'critMult', 'spellResistance', 'spellLevel'];
             for (const field of numericFields) {
                 if (itemData[field] !== undefined && itemData[field] !== null && itemData[field] !== '') {
                     const parsed = parseFloat(String(itemData[field]).replace(/[^0-9.\-]/g, ''));
@@ -914,7 +929,7 @@ CRITICAL: Your entire response must be ONLY the filled template above. Nothing e
 
         // Parse each line of the template (multi-line supported for MECHANICAL_EFFECTS and DESCRIPTION)
         const lines = templateContent.split('\n');
-        const fieldPrefixes = /^(NAME|TYPE|SUBTYPE|MATERIAL|PRICE|WEIGHT|ENHANCEMENT|CASTER_LEVEL|AURA|DESCRIPTION|MECHANICAL_EFFECTS|CREATION_REQUIREMENTS|CREATION_COST|SPELL_ABILITY_|LEVEL|RARITY|BULK|TRAITS|WEAPON_DATA|ARMOR_DATA|RUNES):/i;
+        const fieldPrefixes = /^(NAME|TYPE|SUBTYPE|MATERIAL|PRICE|WEIGHT|ENHANCEMENT|CASTER_LEVEL|AURA|DESCRIPTION|MECHANICAL_EFFECTS|CREATION_REQUIREMENTS|CREATION_COST|SPELL_ABILITY_|LEVEL|RARITY|BULK|TRAITS|WEAPON_DATA|ARMOR_DATA|RUNES|SCHOOL|SPELL_LEVEL|CLASSES|COMPONENTS|CAST_TIME|RANGE|DURATION|SAVE|SR):/i;
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
@@ -928,6 +943,24 @@ CRITICAL: Your entire response must be ONLY the filled template above. Nothing e
                 itemData.type = this.extractValue(trimmedLine, 'TYPE:');
             } else if (trimmedLine.startsWith('SUBTYPE:')) {
                 itemData.subType = this.extractValue(trimmedLine, 'SUBTYPE:');
+            } else if (trimmedLine.startsWith('SCHOOL:')) {
+                itemData.school = this.extractValue(trimmedLine, 'SCHOOL:').toLowerCase().trim();
+            } else if (trimmedLine.startsWith('SPELL_LEVEL:')) {
+                itemData.spellLevel = this.extractValue(trimmedLine, 'SPELL_LEVEL:');
+            } else if (trimmedLine.startsWith('CLASSES:')) {
+                itemData.classes = this.extractValue(trimmedLine, 'CLASSES:');
+            } else if (trimmedLine.startsWith('COMPONENTS:')) {
+                itemData.components = this.extractValue(trimmedLine, 'COMPONENTS:');
+            } else if (trimmedLine.startsWith('CAST_TIME:')) {
+                itemData.castTime = this.extractValue(trimmedLine, 'CAST_TIME:');
+            } else if (trimmedLine.startsWith('RANGE:') && !trimmedLine.startsWith('RANGE:*')) {
+                itemData.spellRange = this.extractValue(trimmedLine, 'RANGE:');
+            } else if (trimmedLine.startsWith('DURATION:')) {
+                itemData.duration = this.extractValue(trimmedLine, 'DURATION:');
+            } else if (trimmedLine.startsWith('SAVE:')) {
+                itemData.save = this.extractValue(trimmedLine, 'SAVE:');
+            } else if (trimmedLine.startsWith('SR:')) {
+                itemData.sr = /^y|^true/i.test(this.extractValue(trimmedLine, 'SR:').trim());
             } else if (trimmedLine.startsWith('MATERIAL:')) {
                 itemData.material = this.extractValue(trimmedLine, 'MATERIAL:');
             } else if (trimmedLine.startsWith('PRICE:')) {

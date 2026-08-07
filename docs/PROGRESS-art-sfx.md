@@ -58,3 +58,20 @@ Design: [superpowers/specs/2026-07-30-art-sfx-design.md](superpowers/specs/2026-
 - Review dialog is V1 `Dialog` (matches module's existing UI everywhere) —
   fine through v13, deprecated-but-working on v14; migrate with the rest of
   the module's dialogs later.
+
+## beta.2 (2026-08-08) — Spell creator (plan item A2)
+- New TYPE `spell` end-to-end: LLM template gains SCHOOL/SPELL_LEVEL/CLASSES/
+  COMPONENTS/CAST_TIME/RANGE/DURATION/SAVE/SR fields; parser + numeric
+  coercion extended.
+- Factory: `_getBaseSpell()` clones the nearest REAL spell from `pf1.spells`
+  (school+level match, name-word tiebreak) — never hand-authors a spell shape;
+  if the pack is missing it fails loudly instead of falling back to the custom
+  builder. `_applySpellData()` conservatively overlays school key, level,
+  learnedAt (parsed "wizard 3, sorcerer 3"), component booleans + material
+  text, SR, save description; base's action structure is kept. Spells keep the
+  cloned base's school-matched icon. Casting block appended to description.
+- UI: "Spell" category with level/school/classes fields; prompt context tells
+  the LLM it's a spell. Review/re-roll/art/sfx gate applies unchanged (sfx
+  prompt has a spell-casting case).
+- Created as WORLD items (drag to a character's spellbook to teach it);
+  spellbook auto-assignment deliberately out of scope this pass.

@@ -523,6 +523,7 @@ export class SpaceboneUI {
                             <option value="equipment">Equipment</option>
                             <option value="consumable">Consumable</option>
                             <option value="loot">Treasure/Loot</option>
+                            <option value="spell">Spell</option>
                         </select>
                     </div>
                 </div>
@@ -631,6 +632,22 @@ export class SpaceboneUI {
                         <option value="mendev">Mendev (Crusader)</option>
                         <option value="qadira">Qadira (Trade & Genies)</option>
                     </select>
+                </div>
+
+                <div class="form-group category-specific spell-controls" style="display:none;">
+                    <label for="spell-level">Spell Level:</label>
+                    <select id="spell-level" name="spell-level">
+                        <option value="">Auto</option>
+                        ${Array.from({ length: 10 }, (_, i) => `<option value="${i}">${i === 0 ? '0 (cantrip/orison)' : i}</option>`).join('')}
+                    </select>
+                    <label for="spell-school">School:</label>
+                    <select id="spell-school" name="spell-school">
+                        <option value="">Auto (from prompt)</option>
+                        ${['abjuration', 'conjuration', 'divination', 'enchantment', 'evocation', 'illusion', 'necromancy', 'transmutation', 'universal']
+                            .map(s => `<option value="${s}">${s[0].toUpperCase()}${s.slice(1)}</option>`).join('')}
+                    </select>
+                    <label for="spell-classes">Classes (optional):</label>
+                    <input type="text" id="spell-classes" name="spell-classes" placeholder="e.g. wizard 3, sorcerer 3, magus 3"/>
                 </div>
 
                 <div class="form-group" id="sb-art-notes-group">
@@ -944,8 +961,8 @@ export class SpaceboneUI {
      */
     toggleCategorySpecificControls(html, category) {
         // Hide all category-specific controls
-        html.find('.weapon-specific, .armor-specific, .equipment-specific').hide();
-        
+        html.find('.weapon-specific, .armor-specific, .equipment-specific, .spell-controls').hide();
+
         // Show relevant controls
         if (category === 'weapon') {
             html.find('.weapon-specific').show();
@@ -953,6 +970,8 @@ export class SpaceboneUI {
             html.find('.armor-specific').show();
         } else if (category === 'equipment') {
             html.find('.equipment-specific').show();
+        } else if (category === 'spell') {
+            html.find('.spell-controls').show();
         }
     }
 
@@ -1043,6 +1062,9 @@ export class SpaceboneUI {
             equipmentType: html.find('#equipment-type').val(),
             equipmentSlot: html.find('#equipment-slot').val(),
             flavorRegion: html.find('#flavor-region').val(),
+            spellLevel: html.find('#spell-level').val(),
+            spellSchool: html.find('#spell-school').val(),
+            spellClasses: html.find('#spell-classes').val()?.trim() || '',
             artNotes: html.find('#sb-art-notes').val()?.trim() || ''
         };
 
@@ -1206,6 +1228,17 @@ export class SpaceboneUI {
                 }
                 if (formData.armorSubtype) {
                     contextParts.push(`Specific Armor: ${formData.armorSubtype}`);
+                }
+            } else if (formData.category === 'spell') {
+                contextParts.push('Create a SPELL (TYPE: spell), not an item.');
+                if (formData.spellLevel !== '' && formData.spellLevel != null) {
+                    contextParts.push(`Spell Level: ${formData.spellLevel}`);
+                }
+                if (formData.spellSchool) {
+                    contextParts.push(`School: ${formData.spellSchool}`);
+                }
+                if (formData.spellClasses) {
+                    contextParts.push(`Classes: ${formData.spellClasses}`);
                 }
             } else if (formData.category === 'equipment') {
                 if (formData.equipmentType) {

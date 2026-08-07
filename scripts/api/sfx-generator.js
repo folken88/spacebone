@@ -29,7 +29,8 @@ export class SfxGenerator {
         const bits = [];
         const type = (itemData.type || '').toLowerCase();
         const name = itemData.name || 'item';
-        if (type === 'weapon') bits.push(`weapon sound effect for "${name}": a strike or swing with impact`);
+        if (type === 'spell') bits.push(`spell casting sound effect for "${name}": arcane energy release`);
+        else if (type === 'weapon') bits.push(`weapon sound effect for "${name}": a strike or swing with impact`);
         else if (type === 'armor' || type === 'shield') bits.push(`armor sound effect for "${name}": being donned or struck`);
         else if (type === 'consumable') bits.push(`sound effect for using the consumable "${name}"`);
         else bits.push(`magical item activation sound effect for "${name}"`);
