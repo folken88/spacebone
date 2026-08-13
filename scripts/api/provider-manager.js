@@ -14,6 +14,7 @@ import { OpenAIProvider } from './providers/openai-provider.js';
 import { AnthropicProvider } from './providers/anthropic-provider.js';
 import { GeminiProvider } from './providers/gemini-provider.js';
 import { LocalProvider } from './providers/local-provider.js';
+import { OpenRouterProvider } from './providers/openrouter-provider.js';
 
 /**
  * Manages AI providers and provides a unified interface
@@ -51,6 +52,7 @@ export class ProviderManager {
         this.registerProvider(AnthropicProvider);
         this.registerProvider(GeminiProvider);
         this.registerProvider(LocalProvider);
+        this.registerProvider(OpenRouterProvider);
     }
 
     /**

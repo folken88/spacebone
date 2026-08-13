@@ -253,6 +253,7 @@ class Spacebone {
                 choices: {
                     'anthropic': 'Anthropic Claude (Recommended)',
                     'openai': 'OpenAI GPT',
+                    'openrouter': 'OpenRouter (any model — works when OpenAI blocks browser CORS)',
                     'gemini': 'Google Gemini',
                     'local': 'Local LLM (Ollama/LM Studio)'
                 },
