@@ -450,6 +450,15 @@ class Spacebone {
         systemItemData.flags[this.ID] = systemItemData.flags[this.ID] || {};
         if (extras.artMeta) systemItemData.flags[this.ID].art = extras.artMeta;
         if (extras.sfxMeta) systemItemData.flags[this.ID].sfx = extras.sfxMeta;
+        // House convention #11: PF1 plays a sound per ACTION via
+        // system.actions[].soundEffect — put the chosen clip there so the
+        // sheet's Sound Effect field is populated and the attack audibly
+        // fires (sighted immersion + blind-player cue), not just Maestro.
+        if (extras.sfxMeta?.path && Array.isArray(systemItemData.system?.actions)) {
+            for (const action of systemItemData.system.actions) {
+                if (action && !action.soundEffect) action.soundEffect = extras.sfxMeta.path;
+            }
+        }
         const item = await Item.create(systemItemData);
         if (item) ui.notifications.info(`Created item: ${item.name}`);
         return item;
