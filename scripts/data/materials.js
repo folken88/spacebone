@@ -225,16 +225,39 @@ export function applyMaterialToItem(itemData, materialId) {
     const material = SPECIAL_MATERIALS[materialId];
     if (!material) return itemData;
 
+    const sys = itemData.system;
+    if (!sys) return itemData;
+
+    // Not every clone base carries a material structure — a Ring of
+    // Protection (wondrous equipment) has none, and reading .addon off it
+    // crashed the whole creation (live 2026-08-13, "Faithforged Ring").
+    // Ensure the standard PF1 shape before any access below.
+    if (!sys.material || typeof sys.material !== 'object') {
+        sys.material = { normal: { value: '', custom: false }, addon: [] };
+    }
+    sys.material.addon = Array.isArray(sys.material.addon) ? sys.material.addon : [];
+
     // Apply weight modification
-    if (itemData.system.weight?.value) {
-        itemData.system.weight.value = Math.round((itemData.system.weight.value * material.weightMod) * 100) / 100;
+    if (sys.weight?.value) {
+        sys.weight.value = Math.round((sys.weight.value * material.weightMod) * 100) / 100;
     }
 
-    // Apply hardness
+    // Apply hardness — PF1 v11 hardness may be a bare number OR {base,total};
+    // write whichever shape the item already uses.
+    const setHardness = (v) => {
+        if (typeof sys.hardness === 'object' && sys.hardness !== null) {
+            sys.hardness.base = v;
+            sys.hardness.total = v;
+        } else {
+            sys.hardness = v;
+        }
+    };
+    const getHardness = () => (typeof sys.hardness === 'object' && sys.hardness !== null)
+        ? (sys.hardness.base ?? 0) : (Number(sys.hardness) || 0);
     if (material.hardness > 0) {
-        itemData.system.hardness = material.hardness;
+        setHardness(material.hardness);
     } else if (material.hardnessModifier === 'half') {
-        itemData.system.hardness = Math.floor(itemData.system.hardness / 2);
+        setHardness(Math.floor(getHardness() / 2));
     }
 
     // Apply HP
