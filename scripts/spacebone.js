@@ -437,7 +437,15 @@ class Spacebone {
      * @param {Object} [extras] - { img, artMeta, sfxMeta }
      */
     static async finalizeItem(systemItemData, extras = {}) {
-        if (extras.img) systemItemData.img = extras.img;
+        if (extras.img) {
+            systemItemData.img = extras.img;
+            // House convention (docs/TOBIAS-NPC-CONVENTIONS.md #12): embed the
+            // art inside the description so players can view it full-size.
+            const desc = systemItemData.system?.description;
+            if (desc && typeof desc.value === 'string' && !desc.value.includes(extras.img)) {
+                desc.value += `<p><img src="${extras.img}" alt="${systemItemData.name}" /></p>`;
+            }
+        }
         systemItemData.flags = systemItemData.flags || {};
         systemItemData.flags[this.ID] = systemItemData.flags[this.ID] || {};
         if (extras.artMeta) systemItemData.flags[this.ID].art = extras.artMeta;
