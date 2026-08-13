@@ -9,6 +9,7 @@
 import { ArtGenerator } from '../api/art-generator.js';
 import { SfxGenerator } from '../api/sfx-generator.js';
 import { ReviewDialog } from './review-dialog.js';
+import { SpaceboneProgress } from './progress-bar.js';
 
 export class SpaceboneUI {
     constructor() {
@@ -117,9 +118,13 @@ export class SpaceboneUI {
                         };
                         if (!spec.prompt) { ui.notifications.warn('Describe the gang first.'); return; }
                         ui.notifications.info('Generating gang — this takes a minute (LLM + art per member)…');
+                        const PHASE_LABELS = { generating: 'writing the character', building: 'building the actor', art: 'painting the portrait' };
+                        SpaceboneProgress.show('Spacebone: generating gang…');
                         try {
-                            const res = await globalThis.Spacebone.createGang(spec, (i, phase) =>
-                                console.log(`Spacebone Gang | member ${i + 1}: ${phase}`));
+                            const res = await globalThis.Spacebone.createGang(spec, (i, phase) => {
+                                console.log(`Spacebone Gang | member ${i + 1}: ${phase}`);
+                                SpaceboneProgress.update(`Spacebone gang: member ${i + 1} of ${spec.count} — ${PHASE_LABELS[phase] ?? phase}…`);
+                            });
                             if (res?.members?.length) {
                                 ui.notifications.info(`Gang created: ${res.members.length} member(s) in folder "${res.folder?.name}".`);
                                 if (res.notes?.length) console.log('Spacebone Gang | notes:\n' + res.notes.join('\n'));
@@ -129,6 +134,8 @@ export class SpaceboneUI {
                         } catch (e) {
                             console.error('Spacebone Gang | failed', e);
                             ui.notifications.error(`Gang creation failed: ${e.message}`);
+                        } finally {
+                            SpaceboneProgress.hide();
                         }
                     },
                 },
@@ -1186,7 +1193,9 @@ export class SpaceboneUI {
      */
     async runReviewLoop(enhancedPrompt, artNotes = '') {
         const S = globalThis.Spacebone;
+        try {
 
+        SpaceboneProgress.show('Spacebone: generating item stats…');
         let preview = await S.generateItemPreview(enhancedPrompt);
         if (!preview) return null;
 
@@ -1203,7 +1212,12 @@ export class SpaceboneUI {
             catch (e) { return [{ error: String(e.message || e), index: 0 }]; }
         };
 
+        const artOn = ArtGenerator.enabled, sfxOn = SfxGenerator.enabled;
+        if (artOn || sfxOn) {
+            SpaceboneProgress.update(`Spacebone: ${[artOn && 'painting art', sfxOn && 'generating sounds'].filter(Boolean).join(' + ')}…`);
+        }
         [artResult, sfxResults] = await Promise.all([genArt(), genSfx()]);
+        SpaceboneProgress.hide(); // review is the GM's turn — no busy bar
 
         // Review loop: re-rolls regenerate one piece and re-open the dialog.
         for (let round = 0; round < 20; round++) {
@@ -1214,19 +1228,33 @@ export class SpaceboneUI {
             if (decision.action === 'cancel') return null;
 
             if (decision.action === 'reroll-item') {
+                SpaceboneProgress.show('Spacebone: re-rolling item stats…');
                 const p = decision.note ? `${enhancedPrompt}\n\nADJUSTMENT (GM re-roll): ${decision.note}` : enhancedPrompt;
                 const next = await S.generateItemPreview(p);
                 if (next) {
                     preview = next;
                     // New stats can invalidate old art/sfx prompts — regenerate both.
+                    SpaceboneProgress.update('Spacebone: regenerating art + sounds for the new stats…');
                     [artResult, sfxResults] = await Promise.all([genArt(decision.note), genSfx(decision.note)]);
                 }
+                SpaceboneProgress.hide();
                 continue;
             }
-            if (decision.action === 'reroll-art') { artResult = await genArt(decision.note); continue; }
-            if (decision.action === 'reroll-sfx') { sfxResults = await genSfx(decision.note); continue; }
+            if (decision.action === 'reroll-art') {
+                SpaceboneProgress.show('Spacebone: re-rolling art…');
+                artResult = await genArt(decision.note);
+                SpaceboneProgress.hide();
+                continue;
+            }
+            if (decision.action === 'reroll-sfx') {
+                SpaceboneProgress.show('Spacebone: re-rolling sound candidates…');
+                sfxResults = await genSfx(decision.note);
+                SpaceboneProgress.hide();
+                continue;
+            }
 
             // action === 'create': persist accepted assets, then the item.
+            SpaceboneProgress.show('Spacebone: saving art & sound, creating the item…');
             const extras = {};
             if (artResult?.dataUrl) {
                 try {
@@ -1255,6 +1283,10 @@ export class SpaceboneUI {
         }
         ui.notifications.warn('Review loop hit its round limit — nothing created.');
         return null;
+
+        } finally {
+            SpaceboneProgress.hide();
+        }
     }
 
     /**
